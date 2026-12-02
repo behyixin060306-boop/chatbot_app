@@ -4,5 +4,5 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": { "dev": "node --watch src/server.mjs", "check": "node --check src/server.mjs" },
-  "dependencies": { "@agent-a-levels/shared": "*", "@langchain/openai": "^0.3.14", "@supabase/supabase-js": "^2.49.1", "cors": "^2.8.5", "dotenv": "^16.4.7", "express": "^4.21.2", "langchain": "^0.3.8", "openai": "^4.77.0" }
+  "dependencies": { "@langchain/openai": "^0.3.14", "@supabase/supabase-js": "^2.49.1", "cors": "^2.8.5", "dotenv": "^16.4.7", "express": "^4.21.2", "langchain": "^0.3.8", "openai": "^4.77.0" }
 }
