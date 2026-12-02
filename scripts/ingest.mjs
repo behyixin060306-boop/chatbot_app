@@ -5,6 +5,9 @@ import AdmZip from "adm-zip";
 import { createWorker } from "tesseract.js";
 import OpenAI from "openai";
 import { createClient } from "@supabase/supabase-js";
+import dotenv from "dotenv";
+
+dotenv.config({ path: path.resolve(import.meta.dirname, "../apps/api/.env") });
 
 const root = path.resolve(import.meta.dirname, "..");
 const pptxPath = process.env.PPTX_PATH || process.argv[2];
@@ -37,6 +40,6 @@ if (!process.env.OPENAI_API_KEY || !process.env.SUPABASE_URL || !process.env.SUP
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY }); const model = process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small"; const embeddings = [];
 for (let index = 0; index < chunks.length; index += 100) { const batch = chunks.slice(index, index + 100); const response = await openai.embeddings.create({ model, input: batch.map((chunk) => `${chunk.content}\nSource slide: ${chunk.slideNumber}`) }); embeddings.push(...response.data.sort((a, b) => a.index - b.index).map((item) => item.embedding)); console.log(`Embedded ${Math.min(index + 100, chunks.length)}/${chunks.length}`); }
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY); const { error: versionError } = await supabase.from("deck_versions").upsert({ version: deckVersion, source_sha256: sourceSha256 }, { onConflict: "version" }); if (versionError) throw versionError;
-const rows = chunks.map((chunk, index) => ({ ...chunk, embedding: embeddings[index], embedding_model: model, source_sha256: sourceSha256 }));
+const rows = chunks.map((chunk, index) => ({ chunk_id: chunk.chunkId, deck_version: chunk.deckVersion, source_sha256: sourceSha256, slide_number: chunk.slideNumber, chunk_index: chunk.chunkIndex, source_path: chunk.sourcePath, content: chunk.content, embedding: embeddings[index], embedding_model: model }));
 for (let index = 0; index < rows.length; index += 100) { const { error } = await supabase.from("content_chunks").upsert(rows.slice(index, index + 100), { onConflict: "chunk_id" }); if (error) throw error; }
 console.log(`Embedded and upserted ${rows.length} chunks into Supabase.`);
