@@ -1,5 +1,7 @@
 # Agent A-Levels
 
+Production deployments are managed by the connected Vercel web and API projects.
+
 React + Vite slide viewer and Node.js API for the 37-slide Agent A-Levels deck.
 
 ## Local development
