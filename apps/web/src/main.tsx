@@ -1,94 +1,29 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Session } from "@supabase/supabase-js";
-import { ArrowLeft, ArrowRight, Bot, LogIn, Send, Sparkles, X } from "lucide-react";
+import { Bot, LogIn, Send, X } from "lucide-react";
 import "./styles.css";
 
-const slideCount = 37;
 const apiUrl = import.meta.env.VITE_API_URL || "";
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "";
 const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "";
 const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-
 type Message = { role: "user" | "assistant"; content: string; citations?: number[] };
+const sections = [
+  ["Why agentic evaluations matter", "2–6", "Agentic systems can fail through their final answers, decisions, tool calls, side effects, or interactions with untrusted content. The deck frames assurance across three connected dimensions: functionality, safety, and security."],
+  ["Two complementary approaches", "7, 11, 14", "METIS evaluates performance against application-defined requirements and workflows. AEGIS evaluates safety and security against governance-defined test cases adapted to an application’s context and risks."],
+  ["The evaluation loop", "8–10, 12–13", "The proposed practice moves from defining what good means, to designing realistic tests, executing them, diagnosing results, improving the system, and monitoring the evaluation after launch."],
+  ["METIS in practice", "16–22", "METIS uses product specifications, expected behaviours, criteria, scenarios, graders, and repeated trials to test functionality in a closed loop. Human review and error analysis help improve both systems and evaluations."],
+  ["AEGIS in practice", "23–32", "AEGIS pairs risks with failure modes, then defines methods, test cases, prerequisites, evidence, and success criteria. Access and observability determine which tests can run and how deeply they can be evaluated."],
+  ["Scaling across government", "33–37", "The closing section presents a shared foundation, multiple access modes, lessons from testing, and two routes to scale: integrating evaluations into platforms and releasing tools as open source."]
+];
 
-function SlideViewer() {
-  const [slide, setSlide] = useState(1);
-  const [chatOpen, setChatOpen] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [session, setSession] = useState<Session | null>(null);
-  const [authOpen, setAuthOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [authMessage, setAuthMessage] = useState("");
-  const [messages, setMessages] = useState<Message[]>([
-    { role: "assistant", content: "Ask me about the deck. I’ll answer from its slides and point you to the source.", citations: [1] }
-  ]);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowRight") setSlide((n) => Math.min(slideCount, n + 1));
-      if (event.key === "ArrowLeft") setSlide((n) => Math.max(1, n - 1));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthenticated(Boolean(data.session)); });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => { setSession(nextSession); setAuthenticated(Boolean(nextSession)); });
-    return () => listener.subscription.unsubscribe();
-  }, []);
-
-  const slideSrc = `/slides/slide-${String(slide).padStart(2, "0")}.png`;
-  const progress = useMemo(() => `${String(slide).padStart(2, "0")} / ${String(slideCount).padStart(2, "0")}`, [slide]);
-
-  async function ask() {
-    const question = draft.trim();
-    if (!question || busy) return;
-    if (!authenticated) { setMessages((m) => [...m, { role: "assistant", content: "Sign in before chatting about the deck." }]); return; }
-    setDraft(""); setBusy(true); setMessages((m) => [...m, { role: "user", content: question }]);
-    try {
-      if (!apiUrl) throw new Error("local-demo");
-      const response = await fetch(`${apiUrl}/api/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ question, slideNumber: slide }) });
-      if (!response.ok) throw new Error("Chat request failed");
-      const reader = response.body?.getReader(); if (!reader) throw new Error("Streaming unavailable");
-      const decoder = new TextDecoder(); let buffer = ""; let answer = ""; const citations: number[] = [];
-      while (true) { const { done, value } = await reader.read(); if (done) break; buffer += decoder.decode(value, { stream: true }); const events = buffer.split("\n\n"); buffer = events.pop() || ""; for (const event of events) { const dataLine = event.split("\n").find((line) => line.startsWith("data: ")); if (!dataLine) continue; const data = JSON.parse(dataLine.slice(6)); if (event.includes("event: token")) answer += data.value; if (event.includes("event: citation")) citations.push(data.citation.slideNumber); } }
-      setMessages((m) => [...m, { role: "assistant", content: answer, citations }]);
-    } catch {
-      setMessages((m) => [...m, { role: "assistant", content: "This local preview has no API configured yet. Set VITE_API_URL to connect the deck-only assistant." }]);
-    } finally { setBusy(false); }
-  }
-
-  async function signInWithEmail(event: React.FormEvent) {
-    event.preventDefault();
-    if (!supabase || !email) return;
-    const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } });
-    setAuthMessage(error ? error.message : "Check your inbox for a sign-in link.");
-  }
-
-  return <div className="app-shell">
-    <header className="topbar"><div><p className="kicker">A-Levels for Agents</p><h1>Learn the shape of agentic work.</h1></div><button className="auth-button" onClick={() => { if (authenticated && supabase) supabase.auth.signOut(); else setAuthOpen(true); }}><LogIn size={17} />{authenticated ? "Sign out" : "Sign in to chat"}</button></header>
-    <main className="workspace">
-      <section className="viewer-panel" aria-label="Slide viewer">
-        <div className="slide-meta"><span>Slide {progress}</span><span className="meta-note">Use ← → to move through the deck</span></div>
-        <div className="slide-stage"><img src={slideSrc} alt={`A-Levels for Agents slide ${slide} of ${slideCount}`} /></div>
-        <div className="slide-controls"><button className="control" onClick={() => setSlide((n) => Math.max(1, n - 1))} disabled={slide === 1} aria-label="Previous slide"><ArrowLeft size={18} /> Previous</button><div className="progress-track" aria-hidden="true"><span style={{ width: `${(slide / slideCount) * 100}%` }} /></div><button className="control" onClick={() => setSlide((n) => Math.min(slideCount, n + 1))} disabled={slide === slideCount} aria-label="Next slide">Next <ArrowRight size={18} /></button></div>
-      </section>
-      <aside className={`chat-panel ${chatOpen ? "is-open" : ""}`} aria-label="Deck assistant">
-        <div className="chat-header"><div><span className="assistant-mark"><Bot size={18} /></span><div><p className="kicker">Deck assistant</p><h2>Ask the slides</h2></div></div><button className="icon-button" onClick={() => setChatOpen(false)} aria-label="Close assistant"><X size={18} /></button></div>
-        <div className="chat-context"><Sparkles size={15} /> Context: slide {slide}</div>
-        <div className="messages">{messages.map((message, i) => <div className={`message ${message.role}`} key={i}><p>{message.content}</p>{message.citations?.length ? <div className="citations">{message.citations.map((n) => <button key={n} onClick={() => setSlide(n)}>Source: slide {n}</button>)}</div> : null}</div>)}{busy && <div className="message assistant"><p className="typing">Thinking from the deck…</p></div>}</div>
-        <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about the deck</label><textarea id="question" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={authenticated ? "Ask about this deck…" : "Sign in to ask a question"} disabled={!authenticated || busy} rows={2} /><button className="send-button" type="submit" disabled={!authenticated || busy || !draft.trim()} aria-label="Send question"><Send size={17} /></button></form>
-      </aside>
-    </main>
-    {!chatOpen && <button className="floating-chat" onClick={() => setChatOpen(true)}><Bot size={18} /> Open assistant</button>}
-    {authOpen && <div className="auth-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="auth-card" role="dialog" aria-modal="true" aria-labelledby="auth-title"><button className="icon-button auth-close" onClick={() => setAuthOpen(false)} aria-label="Close sign in"><X size={18} /></button><p className="kicker">Authenticated deck chat</p><h2 id="auth-title">Sign in to ask the slides.</h2>{supabase ? <><form onSubmit={signInWithEmail} className="auth-form"><label htmlFor="email">Email address</label><input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required /><button className="auth-submit" type="submit">Email me a sign-in link</button></form><button className="oauth-button" onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } })}>Continue with Google</button>{authMessage && <p className="auth-message" role="status">{authMessage}</p>}</> : <p className="auth-message">Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to enable Supabase Auth in this local build.</p>}</section></div>}
-    <footer><span>37 original slides</span><span>Deck-only answers · authenticated chat</span></footer>
-  </div>;
+function App() {
+  const [session, setSession] = useState<Session | null>(null); const [authOpen, setAuthOpen] = useState(false); const [email, setEmail] = useState(""); const [authMessage, setAuthMessage] = useState("");
+  const [messages, setMessages] = useState<Message[]>([{ role: "assistant", content: "Ask about the Agent A-Levels deck. I’ll answer only from the extracted source text and cite slides." }]); const [draft, setDraft] = useState(""); const [busy, setBusy] = useState(false); const authenticated = Boolean(session);
+  useEffect(() => { if (!supabase) return; supabase.auth.getSession().then(({ data }) => setSession(data.session)); const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next)); return () => data.subscription.unsubscribe(); }, []);
+  async function ask() { const question = draft.trim(); if (!question || busy) return; if (!authenticated) { setAuthOpen(true); return; } setDraft(""); setBusy(true); setMessages((items) => [...items, { role: "user", content: question }]); try { const response = await fetch(`${apiUrl}/api/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ question }) }); if (!response.ok) throw new Error(); const reader = response.body?.getReader(); if (!reader) throw new Error(); const decoder = new TextDecoder(); let buffer = ""; let answer = ""; const citations: number[] = []; while (true) { const { done, value } = await reader.read(); if (done) break; buffer += decoder.decode(value, { stream: true }); const events = buffer.split("\n\n"); buffer = events.pop() || ""; for (const event of events) { const line = event.split("\n").find((item) => item.startsWith("data: ")); if (!line) continue; const data = JSON.parse(line.slice(6)); if (event.includes("event: token")) answer += data.value; if (event.includes("event: citation")) citations.push(data.citation.slideNumber); } } setMessages((items) => [...items, { role: "assistant", content: answer || "The deck does not provide enough information to answer that.", citations }]); } catch { setMessages((items) => [...items, { role: "assistant", content: "The assistant is unavailable right now. Check the API deployment and Supabase ingestion." }]); } finally { setBusy(false); } }
+  async function signIn(event: React.FormEvent) { event.preventDefault(); if (!supabase) return; const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin } }); setAuthMessage(error ? error.message : "Check your inbox for a sign-in link."); }
+  return <div className="app-shell"><header className="topbar"><div><p className="kicker">Agent A-Levels · learning guide</p><h1>How to evaluate agents before they surprise you.</h1><p className="lede">An organized, deck-grounded guide to functionality, safety, security, METIS, and AEGIS.</p></div><button className="auth-button" onClick={() => authenticated ? supabase?.auth.signOut() : setAuthOpen(true)}><LogIn size={17} />{authenticated ? "Sign out" : "Sign in to chat"}</button></header><main className="content-grid"><article><section className="intro"><p className="section-label">The central idea</p><h2>Agentic evaluation tests the whole journey, not just the final answer</h2><p>Traditional LLM evaluation often checks whether an answer is accurate, relevant, and safe. Agentic evaluation expands the lens to the decisions, actions, tool use, traces, and side effects that lead to that answer.</p><div className="dimension-row"><span><b>Functionality</b> Performs the intended task</span><span><b>Safety</b> Avoids harmful outcomes</span><span><b>Security</b> Resists unauthorised actions</span></div></section><section className="guide"><div className="section-heading"><p className="section-label">Read the deck as a guide</p><h2>Six ideas to keep in view</h2></div>{sections.map(([title, slides, text]) => <section className="guide-section" key={title}><div><span className="slide-ref">Slides {slides}</span><h3>{title}</h3></div><p>{text}</p></section>)}</section></article><aside className="assistant"><div className="assistant-head"><div><span className="assistant-mark"><Bot size={18} /></span><div><p className="kicker">Deck assistant</p><h2>Ask the source</h2></div></div></div><p className="assistant-note">Answers stay inside the OCR text from the supplied deck. Sign in to start a conversation.</p><div className="messages">{messages.map((message, index) => <div className={`message ${message.role}`} key={index}><p>{message.content}</p>{message.citations?.length ? <div className="citations">{[...new Set(message.citations)].map((n) => <span key={n}>Slide {n}</span>)}</div> : null}</div>)}{busy && <div className="message assistant"><p className="typing">Reading the source…</p></div>}</div><form className="composer" onSubmit={(event) => { event.preventDefault(); ask(); }}><label className="sr-only" htmlFor="question">Ask about the deck</label><textarea id="question" value={draft} onChange={(event) => setDraft(event.target.value)} disabled={!authenticated || busy} placeholder={authenticated ? "What does the deck say about…" : "Sign in to ask a question"} rows={3} /><button className="send-button" type="submit" disabled={!authenticated || busy || !draft.trim()}><Send size={17} /></button></form></aside></main><footer><span>Source: Agent A-Levels · 37 slides</span><span>OCR text · overlapping chunks · deck-only answers</span></footer>{authOpen && <div className="auth-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}><section className="auth-card" role="dialog" aria-modal="true"><button className="icon-button auth-close" onClick={() => setAuthOpen(false)} aria-label="Close"><X size={18} /></button><p className="kicker">Authenticated deck chat</p><h2>Sign in to ask the source</h2>{supabase ? <><form onSubmit={signIn} className="auth-form"><label htmlFor="email">Email address</label><input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required /><button className="auth-submit" type="submit">Email me a sign-in link</button></form><button className="oauth-button" onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } })}>Continue with Google</button><p className="auth-message">{authMessage}</p></> : <p className="auth-message">Configure Supabase Auth to enable sign-in.</p>}</section></div>}</div>;
 }
-
-createRoot(document.getElementById("root")!).render(<React.StrictMode><SlideViewer /></React.StrictMode>);
+createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
