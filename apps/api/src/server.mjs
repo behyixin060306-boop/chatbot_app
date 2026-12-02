@@ -20,6 +20,14 @@ const fallbackSlides = Array.from({ length: 37 }, (_, index) => ({ slideNumber: 
 async function slides() { try { return JSON.parse(await fs.readFile(manifestPath, "utf8")); } catch { return fallbackSlides; } }
 function auth(req) { return req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : null; }
 function findCitations(question, items) { const q = question.toLowerCase(); const scored = items.map((item) => ({ item, score: (item.searchableText || "").toLowerCase().split(/\s+/).filter((word) => word.length > 3 && q.includes(word)).length })).sort((a,b) => b.score-a.score); return scored.slice(0, 3).filter((x) => x.score > 0).map(({item}) => ({ slideNumber: item.slideNumber, reason: "Relevant slide content" })); }
+async function telegramSend(chatId, text) { if (!process.env.TELEGRAM_BOT_TOKEN) return; await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }) }); }
+async function telegramReply(update) { const message = update?.message; const chatId = message?.chat?.id; const text = typeof message?.text === "string" ? message.text.trim() : ""; if (!chatId) return;
+  if (text === "/start" || text === "/help") return telegramSend(chatId, "A-Levels for Agents deck assistant. Use /slides, /slide 12, or /ask your question.");
+  if (text === "/slides") return telegramSend(chatId, "This deck contains 37 slides. Use /slide <number> to focus on one.");
+  const slideMatch = text.match(/^\/slide\s+(\d+)$/i); if (slideMatch) { const number = Number(slideMatch[1]); return telegramSend(chatId, number >= 1 && number <= 37 ? `Slide ${number}: https://agent-a-levels-web.vercel.app/?slide=${number}` : "Choose a slide number from 1 to 37."); }
+  const question = text.replace(/^\/ask\s*/i, "").trim(); if (question) { const items = await slides(); const citations = findCitations(question, items); return telegramSend(chatId, citations.length ? `Relevant deck material appears on slide${citations.length > 1 ? "s" : ""} ${citations.map((c) => c.slideNumber).join(", ")}. Ask a more specific question to explore it.` : "That question is not covered by the deck, so I won't guess."); }
+  return telegramSend(chatId, "Use /ask <question>, /slides, or /slide <number>.");
+}
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "agent-a-levels-api" }));
 app.get("/api/slides", async (_req, res) => res.json({ slides: await slides() }));
@@ -57,7 +65,7 @@ app.post("/api/chat/stream", async (req, res) => {
   res.setHeader("Content-Type", "text/event-stream"); res.setHeader("Cache-Control", "no-cache"); res.setHeader("Connection", "keep-alive");
   res.write(`event: token\ndata: ${JSON.stringify({ value: answer })}\n\n`); for (const citation of citations) res.write(`event: citation\ndata: ${JSON.stringify({ citation })}\n\n`); res.write(`event: complete\ndata: ${JSON.stringify({ messageId: crypto.randomUUID() })}\n\n`); res.end();
 });
-app.post("/api/telegram/webhook", async (req, res) => { const expected = process.env.TELEGRAM_WEBHOOK_SECRET; if (!expected || req.headers["x-telegram-bot-api-secret-token"] !== expected) return res.status(401).json({ code: "UNAUTHENTICATED" }); const telegramUser = req.body?.message?.from?.id ?? "unknown"; if (!rateLimit(`telegram:${telegramUser}`, 10)) return res.status(429).json({ code: "RATE_LIMITED" }); res.status(200).json({ ok: true, updateId: req.body?.update_id ?? crypto.randomUUID() }); });
+app.post("/api/telegram/webhook", async (req, res) => { const expected = process.env.TELEGRAM_WEBHOOK_SECRET; if (!expected || req.headers["x-telegram-bot-api-secret-token"] !== expected) return res.status(401).json({ code: "UNAUTHENTICATED" }); const telegramUser = req.body?.message?.from?.id ?? "unknown"; if (!rateLimit(`telegram:${telegramUser}`, 10)) return res.status(429).json({ code: "RATE_LIMITED" }); res.status(200).json({ ok: true, updateId: req.body?.update_id ?? crypto.randomUUID() }); try { await telegramReply(req.body); } catch (error) { console.error("Telegram reply failed", error); } });
 export default app;
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 if (isDirectRun) { const port = Number(process.env.PORT || 8787); app.listen(port, () => console.log(`API listening on ${port}`)); }
