@@ -22,11 +22,17 @@ function auth(req) { return req.headers.authorization?.startsWith("Bearer ") ? r
 function findCitations(question, items) { const q = question.toLowerCase(); const scored = items.map((item) => ({ item, score: (item.searchableText || "").toLowerCase().split(/\s+/).filter((word) => word.length > 3 && q.includes(word)).length })).sort((a,b) => b.score-a.score); return scored.slice(0, 3).filter((x) => x.score > 0).map(({item}) => ({ slideNumber: item.slideNumber, reason: "Relevant slide content" })); }
 async function telegramSend(chatId, text) { if (!process.env.TELEGRAM_BOT_TOKEN) throw new Error("TELEGRAM_BOT_TOKEN is not configured"); const response = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }) }); if (!response.ok) throw new Error(`Telegram sendMessage failed: ${response.status} ${await response.text()}`); }
 async function telegramReply(update) { const message = update?.message; const chatId = message?.chat?.id; const text = typeof message?.text === "string" ? message.text.trim() : ""; if (!chatId) return;
-  if (text === "/start" || text === "/help") return telegramSend(chatId, "A-Levels for Agents deck assistant. Use /slides, /slide 12, or /ask your question.");
+  if (text === "/start" || text === "/help") return telegramSend(chatId, "A-Levels for Agents deck assistant. Send any question and I’ll search the deck automatically. /slides and /slide <number> are optional.");
   if (text === "/slides") return telegramSend(chatId, "This deck contains 37 slides. Use /slide <number> to focus on one.");
   const slideMatch = text.match(/^\/slide\s+(\d+)$/i); if (slideMatch) { const number = Number(slideMatch[1]); return telegramSend(chatId, number >= 1 && number <= 37 ? `Slide ${number}: https://agent-a-levels-web.vercel.app/?slide=${number}` : "Choose a slide number from 1 to 37."); }
-  const question = text.replace(/^\/ask\s*/i, "").trim(); if (question) { const items = await slides(); const citations = findCitations(question, items); return telegramSend(chatId, citations.length ? `Relevant deck material appears on slide${citations.length > 1 ? "s" : ""} ${citations.map((c) => c.slideNumber).join(", ")}. Ask a more specific question to explore it.` : "That question is not covered by the deck, so I won't guess."); }
-  return telegramSend(chatId, "Use /ask <question>, /slides, or /slide <number>.");
+  const question = text.replace(/^\/ask\s*/i, "").trim();
+  if (question) {
+    if (!configured()) return telegramSend(chatId, "The deck assistant is not configured yet.");
+    const result = await groundedAnswer(question);
+    const citations = result.citations?.length ? `\n\nSources: ${[...new Set(result.citations.map((citation) => `Slide ${citation.slideNumber}`))].join(", ")}` : "";
+    return telegramSend(chatId, `${result.answer}${citations}`);
+  }
+  return telegramSend(chatId, "Send any question about the deck and I’ll search it automatically.");
 }
 
 app.get("/health", (_req, res) => res.json({ ok: true, service: "agent-a-levels-api" }));
