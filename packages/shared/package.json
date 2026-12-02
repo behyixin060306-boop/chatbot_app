@@ -1,0 +1,6 @@
+{
+  "name": "@agent-a-levels/shared",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts"
+}
